@@ -1,0 +1,556 @@
+--[[
+
+ _   _    _   _   _____     _       ___     _   _   _   _   ____   
+| | | |  | | | | |_   _|   / \     / _ \   | | | | | | | | | __ )  
+| |_| |  | | | |   | |    / _ \   | | | |  | |_| | | | | | |  _ \  
+|  _  |  | | | |   | |   / ___ \  | |_| |  |  _  | | |_| | | |_) | 
+\_| |_/   \___/    \_/  /_/   \_\  \___/   \_| |_/  \___/  |____/
+
+              Eternal Universe Hub
+]]
+
+---------------------------------------------------------------------------------
+
+local Fluent = loadstring(game:HttpGet("https://raw.githubusercontent.com/dataidaphuc/S/refs/heads/main/Hu1a0Gui-V2.lua"))()
+local SaveManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/SaveManager.lua"))()
+local InterfaceManager = loadstring(game:HttpGet("https://raw.githubusercontent.com/dawid-scripts/Fluent/master/Addons/InterfaceManager.lua"))()
+
+-- Táº¡o cá»­a sá»• Fluent chÃ­nh
+local Window = Fluent:CreateWindow({
+    Title = "Eternal Universe Hub [Premium] | Forsaken |",
+    SubTitle = "Version 5.3.0",
+    Search = true,
+    Icon = "rbxassetid://99886531120158",
+    TabWidth = 160,
+    Size = UDim2.fromOffset(480, 360),
+    Acrylic = true,
+    Theme = "Dark",
+    MinimizeKey = Enum.KeyCode.RightAlt,
+
+    UserInfo = true,
+    UserInfoTop = false,
+    UserInfoTitle = game:GetService("Players").LocalPlayer.DisplayName,
+    UserInfoSubtitle = "We Are Forsakenn",
+    UserInfoSubtitleColor = Color3.fromRGB(71, 123, 255)
+})
+
+-- Tabs
+local Tabs = {
+    Dev = Window:AddTab({ Title = "About", Icon = "info" }),
+    Farm = Window:AddTab({ Title = "Farm", Icon = "box" }),
+    Main = Window:AddTab({ Title = "Main", Icon = "home" }),
+    Event = Window:AddTab({ Title = "Event", Icon = "bell" }),
+    Custom = Window:AddTab({ Title = "Custom", Icon = "brush" }),
+    Player = Window:AddTab({ Title = "Player", Icon = "user" }),
+    Visual = Window:AddTab({ Title = "Visual", Icon = "eye" }),
+    Misc = Window:AddTab({ Title = "Misc", Icon = "menu" }),
+    Settings = Window:AddTab({ Title = "Settings", Icon = "settings" }),
+}
+
+-- Pháº§n Logic ChÃ­nh
+
+--// âš™ï¸ ESPManager v2.7 (Auto-Restore + Debounce 0.5s)
+--// Tá»± thÃªm láº¡i khi model biáº¿n máº¥t/hiá»‡n, cháº¿t/há»“i sinh, GUI/HL máº¥t, vá»›i debounce 0.5s Ä‘á»ƒ trÃ¡nh lag
+
+local RunService = game:GetService("RunService")
+local Camera = workspace.CurrentCamera
+
+local ESPManager = {
+    ActiveTypes = {},    -- ["Player"] = true
+    Objects = {},        -- [model] = { type, gui, hl, label, conns = {} }
+    Filters = {},        -- filterFn
+    Colors = {},         -- typeColor
+    Watchers = {},       -- connection table
+    ShowHP = {},         -- typeName -> boolean
+    _pendingCreate = {}, -- [model] = true (debounce)
+}
+
+-- Helper: safe find primary part
+local function getPrimaryPart(model)
+    if not model then return nil end
+    local p = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChildWhichIsA("BasePart")
+    return p
+end
+
+-- ðŸ§© ÄÄƒng kÃ½ loáº¡i ESP
+function ESPManager:RegisterType(name, color, filterFn, showHP)
+    self.Filters[name] = filterFn
+    self.Colors[name] = color
+    self.ShowHP[name] = showHP or false
+    self.ActiveTypes[name] = false
+end
+
+-- internal: disconnect connections table
+local function disconnectConns(tbl)
+    if not tbl then return end
+    for _, c in pairs(tbl) do
+        if c and typeof(c.Disconnect) == "function" then
+            pcall(function() c:Disconnect() end)
+        end
+    end
+end
+
+-- ðŸ§± Táº¡o ESP (khÃ´ng debounce) - gá»i an toÃ n bÃªn trong task.delay khi cáº§n
+function ESPManager:_CreateImmediate(model, typeName)
+    if not model or not model.Parent then return end
+    if ESPManager.Objects[model] then
+        -- náº¿u tá»“n táº¡i nhÆ°ng bá»‹ há»ng pháº§n gui/hl thÃ¬ dá»n trÆ°á»›c
+        local existing = ESPManager.Objects[model]
+        if existing.gui and existing.gui.Parent and existing.hl and existing.hl.Parent then
+            return -- Ä‘Ã£ ok rá»“i
+        else
+            ESPManager:Remove(model)
+        end
+    end
+
+    local color = ESPManager.Colors[typeName]
+    local part = getPrimaryPart(model)
+    if not part then return end
+
+    -- Billboard
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "ESP_" .. typeName
+    billboard.Size = UDim2.new(0, 180, 0, 35)
+    billboard.AlwaysOnTop = true
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
+    billboard.MaxDistance = 600
+    billboard.Parent = part
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.BackgroundTransparency = 1
+    label.TextColor3 = color
+    label.TextStrokeTransparency = 0.3
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 16
+    label.Text = model.Name
+    label.Parent = billboard
+
+    -- Highlight
+    local hl = Instance.new("Highlight")
+    hl.Adornee = model
+    hl.FillColor = color
+    hl.OutlineColor = color
+    hl.FillTransparency = 0.7
+    hl.OutlineTransparency = 0
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Enabled = true
+    hl.Parent = model
+
+    -- Káº¿t ná»‘i model-level watchers (Ä‘á»ƒ tá»± phá»¥c há»“i khi parent thay Ä‘á»•i / respawn / humanoid died)
+    local conns = {}
+
+    -- náº¿u model bá»‹ reparent / removed -> schedule recreate (debounced)
+    table.insert(conns, model.AncestryChanged:Connect(function(_, parent)
+        -- náº¿u model khÃ´ng cÃ²n trong workspace, xÃ³a ESP
+        if not model:IsDescendantOf(workspace) then
+            -- xÃ³a ngay (khÃ´ng recreate khi user táº¯t loáº¡i)
+            if ESPManager.Objects[model] and ESPManager.Objects[model].type == typeName then
+                ESPManager:Remove(model)
+            end
+            return
+        end
+        -- náº¿u trá»Ÿ láº¡i workspace -> debounce táº¡o láº¡i
+        if ESPManager.ActiveTypes[typeName] and ESPManager.Filters[typeName](model) then
+            ESPManager:_ScheduleCreate(model, typeName)
+        end
+    end))
+
+    -- watch humanoid death & respawn
+    local function watchHumanoid(hum)
+        if not hum then return end
+        -- Died -> remove, rá»“i chá» humanoid má»›i
+        table.insert(conns, hum.Died:Connect(function()
+            if ESPManager.Objects[model] and ESPManager.Objects[model].type == typeName then
+                ESPManager:Remove(model)
+            end
+            -- chá» humanoid má»›i xuáº¥t hiá»‡n (ChildAdded)
+            -- scheduled create sáº½ handle khi Humanoid xuáº¥t hiá»‡n
+        end))
+    end
+
+    -- náº¿u Ä‘Ã£ cÃ³ humanoid, watch nÃ³
+    watchHumanoid(model:FindFirstChildOfClass("Humanoid"))
+
+    -- listen ChildAdded Ä‘á»ƒ detect humanoid respawn
+    table.insert(conns, model.ChildAdded:Connect(function(child)
+        if child and child:IsA("Humanoid") then
+            -- humanoid má»›i -> schedule create
+            watchHumanoid(child)
+            if ESPManager.ActiveTypes[typeName] and ESPManager.Filters[typeName](model) then
+                ESPManager:_ScheduleCreate(model, typeName)
+            end
+        end
+        -- náº¿u PrimaryPart xuáº¥t hiá»‡n muá»™n cÅ©ng schedule create
+        if (child:IsA("BasePart") or child:IsA("Model")) and ESPManager.ActiveTypes[typeName] and ESPManager.Filters[typeName](model) then
+            -- primary part may appear later
+            ESPManager:_ScheduleCreate(model, typeName)
+        end
+    end))
+
+    ESPManager.Objects[model] = {
+        type = typeName,
+        gui = billboard,
+        label = label,
+        hl = hl,
+        conns = conns,
+    }
+end
+
+-- ðŸ§± Public Create (debounced wrapper)
+function ESPManager:_ScheduleCreate(model, typeName)
+    if not model or not typeName then return end
+    -- náº¿u loáº¡i Ä‘ang táº¯t thÃ¬ khÃ´ng schedule
+    if not ESPManager.ActiveTypes[typeName] then return end
+    -- trÃ¡nh schedule nhiá»u láº§n
+    if ESPManager._pendingCreate[model] then return end
+    ESPManager._pendingCreate[model] = true
+
+    -- dÃ¹ng task.delay 0.5 Ä‘á»ƒ debounce, trÃ¡nh spam táº¡o khi model Ä‘ang mid-update
+    task.delay(0.5, function()
+        pcall(function()
+            ESPManager._pendingCreate[model] = nil
+            -- double-check Ä‘iá»u kiá»‡n
+            if not model or not model.Parent then return end
+            local filterFn = ESPManager.Filters[typeName]
+            if not filterFn or not filterFn(model) then return end
+            -- call immediate create (safe)
+            ESPManager:_CreateImmediate(model, typeName)
+        end)
+    end)
+end
+
+-- ðŸ§¹ XoÃ¡ ESP
+function ESPManager:Remove(model)
+    local data = self.Objects[model]
+    if not data then return end
+
+    -- disconnect model connections
+    if data.conns then
+        disconnectConns(data.conns)
+    end
+
+    pcall(function() if data.gui then data.gui:Destroy() end end)
+    pcall(function() if data.hl then data.hl:Destroy() end end)
+    self.Objects[model] = nil
+    -- clear pending if any
+    self._pendingCreate[model] = nil
+end
+
+-- âš™ï¸ Táº¡o watcher (tá»± Ä‘á»™ng thÃªm/xÃ³a ESP khi model thay Ä‘á»•i)
+function ESPManager:StartWatcher(typeName)
+    local filterFn = self.Filters[typeName]
+    if not filterFn then return end
+    if self.Watchers[typeName] then return end
+
+    -- táº¡o ESP cho model sáºµn cÃ³ (debounced per model)
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if filterFn(obj) then
+            -- schedule create with debounce
+            self:_ScheduleCreate(obj, typeName)
+        end
+    end
+
+    -- theo dÃµi model má»›i (DescendantAdded) nhÆ°ng schedule create chá»‰ khi há»£p lá»‡
+    local addConn = workspace.DescendantAdded:Connect(function(obj)
+        if self.ActiveTypes[typeName] and filterFn(obj) then
+            self:_ScheduleCreate(obj, typeName)
+        end
+    end)
+
+    -- khi model bá»‹ remove -> Remove ESP náº¿u cÃ³
+    local removeConn = workspace.DescendantRemoving:Connect(function(obj)
+        if self.Objects[obj] and self.Objects[obj].type == typeName then
+            self:Remove(obj)
+        end
+        -- clear any pending create when descendant removing
+        self._pendingCreate[obj] = nil
+    end)
+
+    self.Watchers[typeName] = {add = addConn, rem = removeConn}
+end
+
+function ESPManager:StopWatcher(typeName)
+    local w = self.Watchers[typeName]
+    if w then
+        if w.add then w.add:Disconnect() end
+        if w.rem then w.rem:Disconnect() end
+    end
+    self.Watchers[typeName] = nil
+end
+
+-- â™»ï¸ Cáº­p nháº­t (1 vÃ²ng duy nháº¥t, cá»±c nháº¹) - CHá»ˆ cáº­p nháº­t text / kiá»ƒm tra nhanh
+RunService.Heartbeat:Connect(function()
+    -- Sá»­ dá»¥ng pairs(Objects) nhá» (chá»‰ nhá»¯ng model cÃ³ ESP hiá»‡n táº¡i)
+    for model, data in pairs(ESPManager.Objects) do
+        -- náº¿u model há»ng -> dá»n
+        if not model or not model.Parent then
+            ESPManager:Remove(model)
+        else
+            local part = getPrimaryPart(model)
+            if not part then
+                ESPManager:Remove(model)
+            else
+                -- náº¿u gui/hl bá»‹ xÃ³a báº¥t ngá» -> schedule recreate (debounced)
+                local needRecreate = false
+                if (not data.gui) or (not data.hl) or (not data.label) then
+                    needRecreate = true
+                else
+                    -- kiá»ƒm tra parent tÃ¬nh tráº¡ng (náº¿u parent nil)
+                    if not data.gui.Parent then
+                        needRecreate = true
+                    end
+                end
+                if needRecreate then
+                    -- remove entry ngay (dá»n) vÃ  schedule táº¡o láº¡i an toÃ n
+                    local typeName = data.type
+                    ESPManager:Remove(model)
+                    ESPManager:_ScheduleCreate(model, typeName)
+                    -- next model
+                else
+                    -- cáº­p nháº­t text (nháº¹)
+                    local dist = (Camera.CFrame.Position - part.Position).Magnitude
+                    local txt = model.Name
+                    local showHP = ESPManager.ShowHP[data.type]
+                    if showHP then
+                        local hum = model:FindFirstChildOfClass("Humanoid")
+                        if hum then
+                            txt = string.format("%s | HP:%d | [%.0fm]", txt, math.floor(hum.Health), dist)
+                        else
+                            txt = string.format("%s [%.0fm]", txt, dist)
+                        end
+                    else
+                        txt = string.format("%s [%.0fm]", txt, dist)
+                    end
+                    if data.label then
+                        -- label update is cheap
+                        pcall(function() data.label.Text = txt end)
+                    end
+                end
+            end
+        end
+    end
+end)
+
+-- âš¡ Báº­t/Táº¯t tá»«ng loáº¡i ESP
+function ESPManager:SetEnabled(typeName, state)
+    self.ActiveTypes[typeName] = state
+
+    if state then
+        self:StartWatcher(typeName)
+        -- khi báº­t láº¡i, quÃ©t nhanh toÃ n bá»™ workspace vÃ  schedule create (debounced)
+        local filterFn = self.Filters[typeName]
+        if filterFn then
+            for _, obj in ipairs(workspace:GetDescendants()) do
+                if filterFn(obj) then
+                    self:_ScheduleCreate(obj, typeName)
+                end
+            end
+        end
+    else
+        self:StopWatcher(typeName)
+        -- xÃ³a toÃ n bá»™ ESP loáº¡i Ä‘Ã³
+        for model, data in pairs(self.Objects) do
+            if data.type == typeName then
+                self:Remove(model)
+            end
+        end
+    end
+end
+
+_G.ESPManager = ESPManager
+
+
+-- Tab.Dev
+
+local Options = Fluent.Options
+
+
+    Tabs.Dev:AddParagraph({
+        Title = "Note",
+        Content = "Thank you for using the script!"
+    })
+
+    Tabs.Dev:AddSection("â†³ Links")
+
+    Tabs.Dev:AddButton({
+        Title = "Discord",
+        Description = "Copy the link to join the discord!",
+        Callback = function()
+            setclipboard("https://discord.gg/WYvTZuMZ")
+            Fluent:Notify({
+                Title = "Notification",
+                Content = "Successfully copied to the clipboard",
+                SubContent = "", -- Optional
+                Duration = 3 
+            })
+        end
+    })
+
+
+
+    Tabs.Dev:AddButton({
+        Title = "Youtube",
+        Description = "Copy link to Subscribe to Youtube channel!",
+        Callback = function()
+            setclipboard("https://www.youtube.com/@1telurdadar")
+            Fluent:Notify({
+                Title = "Notification",
+                Content = "Successfully copied to the clipboard!",
+                SubContent = "", -- Optional
+                Duration = 3 
+            })
+        end
+    })
+-- Tabs.Farm
+
+
+
+
+do
+    local Players = game:GetService("Players")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local LocalPlayer = Players.LocalPlayer
+
+    local Active = false
+    local loopRunning = false
+    local CurrentTarget = nil
+    local lastAttack = 0
+
+    -- ðŸŸ¥ Chá»‰ cháº¡y khi lÃ  cÃ¡c model nÃ y
+    local KillersList = {
+        ["Slasher"] = true,
+        ["1x1x1x1"] = true,
+        ["c00lkidd"] = true,
+        ["Noli"] = true,
+        ["JohnDoe"] = true,
+        ["Guest 666"] = true,
+        ["Sixer"] = true,
+    }
+
+    -- ðŸŸ¢ Danh sÃ¡ch Æ°u tiÃªn
+    local PriorityList = {
+        ["0206octavio"] = true
+    }
+
+    -- ðŸ”¥ Danh sÃ¡ch skill (full, cÃ³ thá»ƒ thÃªm/bá»›t thoáº£i mÃ¡i)
+    local SkillList = {
+        "Slash", "Stab", "Punch",
+        "VoidRush", "Nova",
+        "CorruptEnergy", "Behead", "GashingWound",
+        "MassInfection", "CorruptNature", "WalkspeedOverride", "PizzaDelivery",
+        "UnstableEye", "Entanglement",
+        "DigitalFootprint", "404Error",
+        "RagingPace", "Carving Slash", "Demonic Pursuit",
+        "Infernal Cry", "Blood Rush"
+    }
+
+    -- =====================
+    -- ðŸ—¡ï¸ RemoteEvent Finder
+    -- =====================
+    local SkillRemotes = {}
+
+    local function findSkillRemoteFromButton(button)
+        for _, conn in ipairs(getconnections(button.MouseButton1Click)) do
+            local f = conn.Function
+            if f and islclosure(f) then
+                for _, v in pairs(getupvalues(f)) do
+                    if typeof(v) == "Instance" and v:IsA("RemoteEvent") then
+                        return v
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function initSkillButtons()
+        local gui = LocalPlayer:FindFirstChild("PlayerGui")
+        if not gui then return end
+        local mainUI = gui:FindFirstChild("MainUI")
+        local container = mainUI and mainUI:FindFirstChild("AbilityContainer")
+        if not container then return end
+
+        for _, child in ipairs(container:GetChildren()) do
+            if child:IsA("ImageButton") then
+                local remote = findSkillRemoteFromButton(child)
+                if remote then
+                    SkillRemotes[child.Name] = remote
+                    warn("[Skill] Found RemoteEvent for:", child.Name, remote:GetFullName())
+                end
+            end
+        end
+    end
+
+    initSkillButtons()
+    LocalPlayer.CharacterAdded:Connect(function()
+        task.wait(1)
+        initSkillButtons()
+    end)
+
+    -- =====================
+    -- ðŸŽ¯ Target Finder
+    -- =====================
+    local function GetPriorityTarget()
+        local survivorsFolder = workspace:FindFirstChild("Players") and workspace.Players:FindFirstChild("Survivors")
+        if not survivorsFolder then return nil end
+
+        for _, survivor in ipairs(survivorsFolder:GetChildren()) do
+            if survivor:IsA("Model") and survivor:FindFirstChild("HumanoidRootPart") then
+                if PriorityList[survivor.Name] then
+                    local humanoid = survivor:FindFirstChildOfClass("Humanoid")
+                    if humanoid and humanoid.Health > 0 then
+                        return survivor
+                    end
+                end
+            end
+        end
+        return nil
+    end
+
+    local function GetClosestSurvivor()
+        local priorityTarget = GetPriorityTarget()
+        if priorityTarget then return priorityTarget end
+
+        local localChar = LocalPlayer.Character
+        if not (localChar and localChar:FindFirstChild("HumanoidRootPart")) then return nil end
+        local survivorsFolder = workspace:FindFirstChild("Players") and workspace.Players:FindFirstChild("Survivors")
+        if not survivorsFolder then return nil end
+
+        local closest, minDist = nil, math.huge
+        for _, survivor in ipairs(survivorsFolder:GetChildren()) do
+            local humanoid = survivor:FindFirstChildOfClass("Humanoid")
+            if survivor:IsA("Model") and survivor:FindFirstChild("HumanoidRootPart") and humanoid and humanoid.Health > 0 then
+                local dist = (localChar.HumanoidRootPart.Position - survivor.HumanoidRootPart.Position).Magnitude
+                if dist < minDist then
+                    minDist = dist
+                    closest = survivor
+                end
+            end
+        end
+        return closest
+    end
+
+    -- =====================
+    -- ðŸ—¡ï¸ Kill Logic (spam nhanh + Remote + UI Click)
+    -- =====================
+    local function KillTarget(target)
+        pcall(function()
+            if not target then return end
+            local localChar = LocalPlayer.Character
+            if not (localChar and localChar:FindFirstChild("HumanoidRootPart")) then return end
+
+            local root = localChar.HumanoidRootPart
+            local targetRoot = target:FindFirstChild("HumanoidRootPart")
+            if not targetRoot then return end
+
+            -- Spam skill (má»—i 0.05s)
+            if tick() - lastAttack >= 0.05 then
+                lastAttack = tick()
+
+                for _, skillName in ipairs(SkillList) do
+                    -- luÃ´n cáº­p nháº­t vá»‹ trÃ­ sÃ¡t lÆ°ng target trÆ°á»›c khi dÃ¹ng skill
+                    local offset = targetRoot.CFrame.LookVector * -2
+                    root.CFrame = targetRoot.CFrame + offset
+
+                    local remot
